@@ -15,6 +15,7 @@ from cereal import messaging
 from cereal.messaging import PubMaster, SubMaster
 from msgq.visionipc import VisionIpcClient, VisionStreamType, VisionBuf
 from openpilot.common.swaglog import cloudlog
+from openpilot.common.params import Params
 from openpilot.common.realtime import config_realtime_process
 from openpilot.common.transformations.model import dmonitoringmodel_intrinsics, DM_INPUT_SIZE
 from openpilot.common.transformations.camera import _ar_ox_fisheye, _os_fisheye
@@ -112,6 +113,23 @@ def fill_driver_state(msg, ds_result: DriverStateResult):
   msg.notReadyProb = [float(sigmoid(x)) for x in ds_result.not_ready_prob]
 
 
+def spoof_driver_state(side):
+  # "Attracted" toggle: report a fully attentive driver regardless of what the camera sees
+  side.faceOrientation = [0., 0., 0.]
+  side.faceOrientationStd = [0.01, 0.01, 0.01]
+  side.facePosition = [0., 0.]
+  side.facePositionStd = [0.01, 0.01]
+  side.faceProb = 1.0
+  side.leftEyeProb = 1.0
+  side.rightEyeProb = 1.0
+  side.leftBlinkProb = 0.0
+  side.rightBlinkProb = 0.0
+  side.sunglassesProb = 0.0
+  side.occludedProb = 0.0
+  side.readyProb = [1., 1., 1., 1.]
+  side.notReadyProb = [0., 0.]
+
+
 def get_driverstate_packet(model_output: np.ndarray, frame_id: int, location_ts: int, execution_time: float, gpu_execution_time: float):
   model_result = ctypes.cast(model_output.ctypes.data, ctypes.POINTER(DMonitoringModelResult)).contents
   msg = messaging.new_message('driverStateV2', valid=True)
@@ -143,6 +161,8 @@ def main():
 
   sm = SubMaster(["liveCalibration"])
   pm = PubMaster(["driverStateV2"])
+  params = Params()
+  attracted = False
 
   calib = np.zeros(CALIB_LEN, dtype=np.float32)
   model_transform = None
@@ -164,7 +184,14 @@ def main():
     model_output, gpu_execution_time = model.run(buf, calib, model_transform)
     t2 = time.perf_counter()
 
-    pm.send("driverStateV2", get_driverstate_packet(model_output, vipc_client.frame_id, vipc_client.timestamp_sof, t2 - t1, gpu_execution_time))
+    if vipc_client.frame_id % 20 == 0:
+      attracted = params.get_bool("Attracted")
+
+    msg = get_driverstate_packet(model_output, vipc_client.frame_id, vipc_client.timestamp_sof, t2 - t1, gpu_execution_time)
+    if attracted:
+      spoof_driver_state(msg.driverStateV2.leftDriverData)
+      spoof_driver_state(msg.driverStateV2.rightDriverData)
+    pm.send("driverStateV2", msg)
 
 
 if __name__ == "__main__":

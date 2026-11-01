@@ -19,6 +19,7 @@ private:
   QVBoxLayout *main_layout;
   ExperimentalButton *experimental_btn;
   QPushButton *shutdown_btn;
+  QPushButton *attracted_btn;
   DriverMonitorRenderer dmon;
   HudRenderer hud;
   ModelRenderer model;

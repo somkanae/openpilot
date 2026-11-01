@@ -43,6 +43,25 @@ AnnotatedCameraWidget::AnnotatedCameraWidget(VisionStreamType type, QWidget *par
       }
     }
   });
+
+  // Attracted toggle: spoofs driver monitoring (dmonitoringmodeld/dmonitoringd read the Attracted param).
+  // Placed under the comma temp on the left edge (positioned in updateState).
+  attracted_btn = new QPushButton(tr("Attracted"), this);
+  attracted_btn->setFixedSize(320, 110);
+  auto update_attracted_style = [=]() {
+    bool on = Params().getBool("Attracted");
+    attracted_btn->setStyleSheet(QString(R"(
+      QPushButton { font-size: 44px; font-weight: 500; color: white; border-radius: 30px;
+                    background-color: %1; border: 3px solid %2; }
+      QPushButton:pressed { background-color: rgba(226, 44, 44, 200); }
+    )").arg(on ? "rgba(30, 140, 60, 200)" : "rgba(0, 0, 0, 140)",
+            on ? "rgba(120, 255, 160, 220)" : "rgba(255, 255, 255, 90)"));
+  };
+  update_attracted_style();
+  QObject::connect(attracted_btn, &QPushButton::clicked, [=]() {
+    Params().putBool("Attracted", !Params().getBool("Attracted"));
+    update_attracted_style();
+  });
 }
 
 void AnnotatedCameraWidget::updateState(const UIState &s) {
@@ -51,6 +70,7 @@ void AnnotatedCameraWidget::updateState(const UIState &s) {
   dmon.updateState(s);
 
   shutdown_btn->move(width() - 60 - shutdown_btn->width(), height() / 2 + 150);
+  attracted_btn->move(60, height() / 2 + 150);
 }
 
 void AnnotatedCameraWidget::initializeGL() {

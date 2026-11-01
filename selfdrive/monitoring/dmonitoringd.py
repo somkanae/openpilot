@@ -13,6 +13,7 @@ def dmonitoringd_thread():
   sm = messaging.SubMaster(['driverStateV2', 'liveCalibration', 'carState', 'selfdriveState', 'modelV2'], poll='driverStateV2')
 
   DM = DriverMonitoring(rhd_saved=params.get_bool("IsRhdDetected"), always_on=params.get_bool("AlwaysOnDM"))
+  attracted = False
 
   # 20Hz <- dmonitoringmodeld
   while True:
@@ -21,9 +22,26 @@ def dmonitoringd_thread():
       # iterate when model has new output
       continue
 
+    if sm['driverStateV2'].frameId % 20 == 1:
+      attracted = params.get_bool("Attracted")
+
     valid = sm.all_checks()
     if valid:
       DM.run_step(sm)
+
+    if attracted:
+      # "Attracted" toggle: never distracted, awareness pinned at 1, no DM alerts or lockout
+      DM._reset_awareness()
+      DM.driver_distracted = False
+      DM.distracted_types = []
+      DM.face_detected = True
+      DM.driver_distraction_filter.x = 0.0
+      DM.terminal_alert_cnt = 0
+      DM.terminal_time = 0
+      if DM.too_distracted:
+        DM.too_distracted = False
+        params.put_bool_nonblocking("DriverTooDistracted", False)
+      DM._reset_events()
 
     # publish
     dat = DM.get_state_packet(valid=valid)
