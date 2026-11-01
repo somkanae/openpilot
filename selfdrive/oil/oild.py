@@ -33,7 +33,8 @@ def _num(txt):
 
 
 def parse_pump(raw: str) -> dict:
-  """UI request: {"baht","price_per_l","litre"} as text; any two give the third. A bare number is baht."""
+  """UI request: {"baht","price_per_l","litre","kmpl_dash"} as text; any two of the first three give the third.
+  kmpl_dash (the car's km/L reading) is optional. A bare number is baht."""
   try:
     d = json.loads(raw)
   except ValueError:
@@ -41,6 +42,7 @@ def parse_pump(raw: str) -> dict:
   if not isinstance(d, dict):
     d = {"baht": raw}
   baht, price, litre = _num(d.get("baht", "")), _num(d.get("price_per_l", "")), _num(d.get("litre", ""))
+  kmpl = _num(d.get("kmpl_dash", ""))
   if baht and price and not litre:
     litre = baht / price
   elif baht and litre and not price:
@@ -48,7 +50,7 @@ def parse_pump(raw: str) -> dict:
   elif price and litre and not baht:
     baht = price * litre
   r = lambda v, n: round(v, n) if v else None
-  return {"baht": r(baht, 2), "price_per_l": r(price, 2), "litre": r(litre, 3)}
+  return {"baht": r(baht, 2), "price_per_l": r(price, 2), "litre": r(litre, 3), "kmpl_dash": r(kmpl, 1)}
 
 
 def load(path, default):
@@ -219,7 +221,8 @@ def main():
       with open(QUEUE, "a") as f:
         f.write(json.dumps(rec) + "\n")
       save(STATE, tracker.s)
-      set_status(f"saved: odo {rec['odo_km']} km, trip {rec['trip_km']} km, uploading...")
+      dash = f", dash {rec['kmpl_dash']:g} km/L" if rec.get("kmpl_dash") else ""
+      set_status(f"saved: odo {rec['odo_km']} km, trip {rec['trip_km']} km{dash}, uploading...")
       queued = flush_queue(cfg)
       last_retry = now
 

@@ -293,8 +293,10 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
       litre = InputDialog::getText(tr("Litres"), this, tr("Leave empty if unknown"), false, -1);
       if (litre.isNull()) return;
     }
-    const std::string req = QString("{\"baht\":\"%1\",\"price_per_l\":\"%2\",\"litre\":\"%3\"}")
-                              .arg(baht.trimmed(), price.trimmed(), litre.trimmed()).toStdString();
+    QString kmpl = InputDialog::getText(tr("Dash km/L"), this, tr("Car's km/L reading, leave empty to skip"), false, -1);
+    if (kmpl.isNull()) return;
+    const std::string req = QString("{\"baht\":\"%1\",\"price_per_l\":\"%2\",\"litre\":\"%3\",\"kmpl_dash\":\"%4\"}")
+                              .arg(baht.trimmed(), price.trimmed(), litre.trimmed(), kmpl.trimmed()).toStdString();
     util::write_file("/data/oil/request", req.data(), req.size(), O_WRONLY | O_CREAT | O_TRUNC);
     oilBtn->setDescription(tr("Saved, uploading when online..."));
     oilBtn->showDescription();
