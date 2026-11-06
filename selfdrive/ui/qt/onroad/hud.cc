@@ -22,6 +22,8 @@ void HudRenderer::updateState(const UIState &s) {
     speed = 0.0;
     engine_rpm = 0.0;
     engine_temp = 0.0;
+    steering_angle = 0.0;
+    lead_visible = false;
     return;
   }
 
@@ -43,6 +45,11 @@ void HudRenderer::updateState(const UIState &s) {
   speed = std::max<float>(0.0f, v_ego * (is_metric ? MS_TO_KPH : MS_TO_MPH));
   engine_rpm = std::max<float>(0.0f, car_state.getEngineRpmDEPRECATED());
   engine_temp = car_state.getGasDEPRECATED();  // coolant temp, see honda carstate
+  steering_angle = car_state.getSteeringAngleDeg();  // left positive
+
+  const auto &lead_one = sm["radarState"].getRadarState().getLeadOne();
+  lead_visible = sm.alive("radarState") && lead_one.getStatus();
+  lead_distance = lead_one.getDRel();
 }
 
 void HudRenderer::draw(QPainter &p, const QRect &surface_rect) {
@@ -59,8 +66,10 @@ void HudRenderer::draw(QPainter &p, const QRect &surface_rect) {
     drawSetSpeed(p, surface_rect);
   }
   drawCurrentSpeed(p, surface_rect);
+  drawSteeringAngle(p, surface_rect);
   drawEngineRpm(p, surface_rect);
   drawDeviceTemp(p, surface_rect);
+  drawLeadDistance(p, surface_rect);
   drawEngineTemp(p, surface_rect);
 
   p.restore();
@@ -132,6 +141,28 @@ static void drawFixedDigits(QPainter &p, int right_x, int baseline, const QStrin
   }
 }
 
+void HudRenderer::drawSteeringAngle(QPainter &p, const QRect &surface_rect) {
+  p.setFont(InterFont(60, QFont::Bold));
+  p.setPen(QColor(255, 255, 255));
+  const QFontMetrics fm = p.fontMetrics();
+  // one line above the rpm, right-aligned with it
+  const int baseline = surface_rect.center().y() + (fm.ascent() - fm.descent()) / 2 - fm.height();
+
+  // every column is fixed: word starts at word_x, digits sit in 3 cells, degree mark stays put
+  const QString degree = QString::fromUtf8("°");
+  const int right_x = surface_rect.right() - 60;
+  const int digits_right_x = right_x - fm.horizontalAdvance(degree);
+  const int word_x = digits_right_x - 3 * maxDigitWidth(fm) - fm.horizontalAdvance("Right ");
+
+  if (std::abs(steering_angle) < 1.0f) {
+    p.drawText(word_x, baseline, "Center");
+    return;
+  }
+  p.drawText(word_x, baseline, steering_angle > 0 ? "Left" : "Right");
+  drawFixedDigits(p, digits_right_x, baseline, QString::number((int)std::nearbyint(std::abs(steering_angle))));
+  p.drawText(digits_right_x, baseline, degree);
+}
+
 void HudRenderer::drawEngineRpm(QPainter &p, const QRect &surface_rect) {
   p.setFont(InterFont(60, QFont::Bold));
   p.setPen(QColor(255, 255, 255));
@@ -154,6 +185,19 @@ void HudRenderer::drawDeviceTemp(QPainter &p, const QRect &surface_rect) {
   const int unit_x = surface_rect.left() + 60 + 3 * maxDigitWidth(fm);
   drawFixedDigits(p, unit_x, baseline, QString::number((int)std::nearbyint(device_temp)));
   p.drawText(unit_x, baseline, QString::fromUtf8(" °C"));
+}
+
+void HudRenderer::drawLeadDistance(QPainter &p, const QRect &surface_rect) {
+  if (!lead_visible) return;
+
+  p.setFont(InterFont(60, QFont::Bold));
+  p.setPen(QColor(255, 255, 255));
+  const QFontMetrics fm = p.fontMetrics();
+  // one line above the device temp, same 3 digit cells so nothing shifts
+  const int baseline = surface_rect.center().y() + (fm.ascent() - fm.descent()) / 2 - fm.height();
+  const int unit_x = surface_rect.left() + 60 + 3 * maxDigitWidth(fm);
+  drawFixedDigits(p, unit_x, baseline, QString::number((int)std::nearbyint(lead_distance)));
+  p.drawText(unit_x, baseline, " m");
 }
 
 void HudRenderer::drawEngineTemp(QPainter &p, const QRect &surface_rect) {
