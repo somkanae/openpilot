@@ -20,6 +20,7 @@ private:
   void drawEngineTemp(QPainter &p, const QRect &surface_rect);
   void drawLeadDistance(QPainter &p, const QRect &surface_rect);
   void drawClock(QPainter &p, const QRect &surface_rect);
+  void drawGpsSpeed(QPainter &p, const QRect &surface_rect);
   void drawText(QPainter &p, int x, int y, const QString &text, int alpha = 255);
 
   float speed = 0;
@@ -31,6 +32,8 @@ private:
   bool lead_visible = false;
   QString clock_time;
   QString clock_ampm;
+  float gps_speed = 0;
+  bool gps_valid = false;
   float set_speed = 0;
   bool is_cruise_set = false;
   bool is_cruise_available = true;

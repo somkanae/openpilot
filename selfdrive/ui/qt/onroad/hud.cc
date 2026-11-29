@@ -24,6 +24,18 @@ void HudRenderer::updateState(const UIState &s) {
   const int hour12 = now.hour() % 12 == 0 ? 12 : now.hour() % 12;
   clock_time = QString("%1:%2").arg(hour12).arg(now.minute(), 2, 10, QChar('0'));
   clock_ampm = now.hour() < 12 ? "AM" : "PM";
+
+  // GPS speed: ubloxd publishes gpsLocationExternal, qcomgpsd publishes gpsLocation (only one runs)
+  gps_valid = false;
+  for (const char *name : {"gpsLocationExternal", "gpsLocation"}) {
+    if (!sm.alive(name)) continue;
+    const auto event = sm[name];
+    const auto gps = event.isGpsLocationExternal() ? event.getGpsLocationExternal() : event.getGpsLocation();
+    if (!gps.getHasFix()) continue;
+    gps_valid = true;
+    gps_speed = std::max<float>(0.0f, gps.getSpeed() * (is_metric ? MS_TO_KPH : MS_TO_MPH));
+    break;
+  }
   if (sm.rcv_frame("carState") < s.scene.started_frame) {
     is_cruise_set = false;
     set_speed = SET_SPEED_NA;
@@ -74,6 +86,7 @@ void HudRenderer::draw(QPainter &p, const QRect &surface_rect) {
     drawSetSpeed(p, surface_rect);
   }
   drawClock(p, surface_rect);
+  drawGpsSpeed(p, surface_rect);
   drawCurrentSpeed(p, surface_rect);
   drawSteeringAngle(p, surface_rect);
   drawEngineRpm(p, surface_rect);
@@ -246,6 +259,46 @@ void HudRenderer::drawClock(QPainter &p, const QRect &surface_rect) {
   // always reserve 4 digit cells + colon, right-aligned, so 9:59 -> 10:00 does not shift the colon or minutes
   const int text_w = 4 * maxDigitWidth(fm) + fm.horizontalAdvance(':');
   drawFixedDigits(p, rect.center().x() + text_w / 2, baseline, clock_time);
+}
+
+void HudRenderer::drawGpsSpeed(QPainter &p, const QRect &surface_rect) {
+  // same box as the clock, 30px to the right of it
+  const QSize default_size = {172, 204};
+  const QSize max_size = is_metric ? QSize(200, 204) : default_size;
+  const int max_right = 60 + (default_size.width() - max_size.width()) / 2 + max_size.width();
+  const QRect rect(QPoint(max_right + 30 + 200 + 30, 45), QSize(200, 204));
+
+  p.setPen(QPen(QColor(255, 255, 255, 75), 6));
+  p.setBrush(QColor(0, 0, 0, 166));
+  p.drawRoundedRect(rect, 32, 32);
+
+  const QColor color = gps_valid ? QColor(255, 255, 255) : QColor(0x72, 0x72, 0x72, 0xff);
+
+  // "GPS" where "MAX" sits
+  p.setFont(InterFont(40, QFont::DemiBold));
+  p.setPen(gps_valid ? QColor(255, 255, 255) : QColor(0xa6, 0xa6, 0xa6, 0xff));
+  p.drawText(rect.adjusted(0, 27, 0, 0), Qt::AlignTop | Qt::AlignHCenter, "GPS");
+
+  // speed on the set speed baseline; shrink the font from 90 until 3 digit cells fit
+  p.setFont(InterFont(90, QFont::Bold));
+  const int baseline = rect.top() + 77 + p.fontMetrics().ascent();
+  static int font_size = 0;
+  if (font_size == 0) {
+    const int max_w = rect.width() - 2 * 16;
+    for (font_size = 90; font_size > 40; font_size--) {
+      p.setFont(InterFont(font_size, QFont::Bold));
+      if (3 * maxDigitWidth(p.fontMetrics()) <= max_w) break;
+    }
+  }
+  p.setFont(InterFont(font_size, QFont::Bold));
+  p.setPen(color);
+  if (!gps_valid) {
+    p.drawText(rect.adjusted(0, 77, 0, 0), Qt::AlignTop | Qt::AlignHCenter, "–");
+    return;
+  }
+  // always reserve 3 digit cells, right-aligned, so 99 -> 100 keeps the ones digit in place
+  const int text_w = 3 * maxDigitWidth(p.fontMetrics());
+  drawFixedDigits(p, rect.center().x() + text_w / 2, baseline, QString::number((int)std::nearbyint(gps_speed)));
 }
 
 void HudRenderer::drawEngineTemp(QPainter &p, const QRect &surface_rect) {
