@@ -1,5 +1,6 @@
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -302,6 +303,21 @@ DevicePanel::DevicePanel(SettingsWindow *parent) : ListWidget(parent) {
     oilBtn->showDescription();
   });
   addItem(oilBtn);
+
+  // tailscale: system/tailscale/ts_ctl.sh starts/stops tailscaled from the TailscaleDisabled param
+  const QString ts_desc = tr("SSH into the comma from the tailnet (comma3). Off stops tailscaled.");
+  auto tsToggle = new ToggleControl(tr("Tailscale"), ts_desc, "", !params.getBool("TailscaleDisabled"));
+  connect(tsToggle, &ToggleControl::showDescriptionEvent, [=]() {
+    const QString st = QString::fromStdString(util::read_file("/data/tailscale/status.txt")).trimmed();
+    tsToggle->setDescription(st.isEmpty() ? ts_desc : ts_desc + "\n" + st);
+  });
+  connect(tsToggle, &ToggleControl::toggleFlipped, [=](bool on) {
+    params.putBool("TailscaleDisabled", !on);
+    int ret = std::system("/data/openpilot/system/tailscale/ts_ctl.sh >/dev/null 2>&1 &");
+    (void)ret;
+    tsToggle->setDescription(ts_desc + "\n" + (on ? tr("Starting...") : tr("Off")));
+  });
+  addItem(tsToggle);
 
   QObject::connect(uiState()->prime_state, &PrimeState::changed, [this] (PrimeState::Type type) {
     pair_device->setVisible(type == PrimeState::PRIME_TYPE_UNPAIRED);
