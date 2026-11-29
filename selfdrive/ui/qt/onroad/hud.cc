@@ -243,8 +243,8 @@ void HudRenderer::drawClock(QPainter &p, const QRect &surface_rect) {
   }
   p.setFont(InterFont(font_size, QFont::Bold));
   const QFontMetrics fm = p.fontMetrics();
-  int text_w = 0;
-  for (const QChar ch : clock_time) text_w += ch.isDigit() ? maxDigitWidth(fm) : fm.horizontalAdvance(ch);
+  // always reserve 4 digit cells + colon, right-aligned, so 9:59 -> 10:00 does not shift the colon or minutes
+  const int text_w = 4 * maxDigitWidth(fm) + fm.horizontalAdvance(':');
   drawFixedDigits(p, rect.center().x() + text_w / 2, baseline, clock_time);
 }
 
