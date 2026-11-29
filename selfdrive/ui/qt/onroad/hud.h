@@ -19,6 +19,7 @@ private:
   void drawDeviceTemp(QPainter &p, const QRect &surface_rect);
   void drawEngineTemp(QPainter &p, const QRect &surface_rect);
   void drawLeadDistance(QPainter &p, const QRect &surface_rect);
+  void drawClock(QPainter &p, const QRect &surface_rect);
   void drawText(QPainter &p, int x, int y, const QString &text, int alpha = 255);
 
   float speed = 0;
@@ -28,6 +29,8 @@ private:
   float steering_angle = 0;
   float lead_distance = 0;
   bool lead_visible = false;
+  QString clock_time;
+  QString clock_ampm;
   float set_speed = 0;
   bool is_cruise_set = false;
   bool is_cruise_available = true;

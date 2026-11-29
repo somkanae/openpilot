@@ -2,11 +2,14 @@
 
 #include <cmath>
 
+#include <QDateTime>
 #include <QLocale>
 
+#include "selfdrive/ui/qt/onroad/buttons.h"
 #include "selfdrive/ui/qt/util.h"
 
 constexpr int SET_SPEED_NA = 255;
+constexpr int TH_UTC_OFFSET_S = 7 * 3600;  // device clock is UTC (/data/etc/localtime is empty), show Thai time
 
 HudRenderer::HudRenderer() {}
 
@@ -16,6 +19,11 @@ void HudRenderer::updateState(const UIState &s) {
 
   const SubMaster &sm = *(s.sm);
   device_temp = sm["deviceState"].getDeviceState().getMaxTempC();
+
+  const QTime now = QDateTime::currentDateTimeUtc().addSecs(TH_UTC_OFFSET_S).time();
+  const int hour12 = now.hour() % 12 == 0 ? 12 : now.hour() % 12;
+  clock_time = QString("%1:%2").arg(hour12).arg(now.minute(), 2, 10, QChar('0'));
+  clock_ampm = now.hour() < 12 ? "AM" : "PM";
   if (sm.rcv_frame("carState") < s.scene.started_frame) {
     is_cruise_set = false;
     set_speed = SET_SPEED_NA;
@@ -65,6 +73,7 @@ void HudRenderer::draw(QPainter &p, const QRect &surface_rect) {
   if (is_cruise_available) {
     drawSetSpeed(p, surface_rect);
   }
+  drawClock(p, surface_rect);
   drawCurrentSpeed(p, surface_rect);
   drawSteeringAngle(p, surface_rect);
   drawEngineRpm(p, surface_rect);
@@ -193,11 +202,50 @@ void HudRenderer::drawLeadDistance(QPainter &p, const QRect &surface_rect) {
   p.setFont(InterFont(60, QFont::Bold));
   p.setPen(QColor(255, 255, 255));
   const QFontMetrics fm = p.fontMetrics();
-  // one line above the device temp, same 3 digit cells so nothing shifts
-  const int baseline = surface_rect.center().y() + (fm.ascent() - fm.descent()) / 2 - fm.height();
-  const int unit_x = surface_rect.left() + 60 + 3 * maxDigitWidth(fm);
+  // bottom right, just left of the driver monitoring icon (RHD: centered at width - offset, height - offset)
+  const int offset = UI_BORDER_SIZE + btn_size / 2;
+  const int icon_cx = surface_rect.width() - offset;
+  const int icon_cy = surface_rect.height() - offset;
+  const int baseline = icon_cy + (fm.ascent() - fm.descent()) / 2;
+  const QString unit = " m";
+  const int unit_x = icon_cx - btn_size / 2 - 30 - fm.horizontalAdvance(unit);
   drawFixedDigits(p, unit_x, baseline, QString::number((int)std::nearbyint(lead_distance)));
-  p.drawText(unit_x, baseline, " m");
+  p.drawText(unit_x, baseline, unit);
+}
+
+void HudRenderer::drawClock(QPainter &p, const QRect &surface_rect) {
+  // same box as MAX (metric size), 30px to the right of it
+  const QSize default_size = {172, 204};
+  const QSize max_size = is_metric ? QSize(200, 204) : default_size;
+  const int max_right = 60 + (default_size.width() - max_size.width()) / 2 + max_size.width();
+  const QRect rect(QPoint(max_right + 30, 45), QSize(200, 204));
+
+  p.setPen(QPen(QColor(255, 255, 255, 75), 6));
+  p.setBrush(QColor(0, 0, 0, 166));
+  p.drawRoundedRect(rect, 32, 32);
+
+  // AM/PM where "MAX" sits
+  p.setFont(InterFont(40, QFont::DemiBold));
+  p.setPen(QColor(255, 255, 255));
+  p.drawText(rect.adjusted(0, 27, 0, 0), Qt::AlignTop | Qt::AlignHCenter, clock_ampm);
+
+  // time on the set speed baseline; shrink the font from 90 until "12:59" fits in fixed digit cells
+  p.setFont(InterFont(90, QFont::Bold));
+  const int baseline = rect.top() + 77 + p.fontMetrics().ascent();
+  static int font_size = 0;
+  if (font_size == 0) {
+    const int max_w = rect.width() - 2 * 16;
+    for (font_size = 90; font_size > 40; font_size--) {
+      p.setFont(InterFont(font_size, QFont::Bold));
+      const QFontMetrics fm = p.fontMetrics();
+      if (4 * maxDigitWidth(fm) + fm.horizontalAdvance(':') <= max_w) break;
+    }
+  }
+  p.setFont(InterFont(font_size, QFont::Bold));
+  const QFontMetrics fm = p.fontMetrics();
+  int text_w = 0;
+  for (const QChar ch : clock_time) text_w += ch.isDigit() ? maxDigitWidth(fm) : fm.horizontalAdvance(ch);
+  drawFixedDigits(p, rect.center().x() + text_w / 2, baseline, clock_time);
 }
 
 void HudRenderer::drawEngineTemp(QPainter &p, const QRect &surface_rect) {
