@@ -20,10 +20,6 @@ void HudRenderer::updateState(const UIState &s) {
   const SubMaster &sm = *(s.sm);
   device_temp = sm["deviceState"].getDeviceState().getMaxTempC();
 
-  const QTime now = QDateTime::currentDateTimeUtc().addSecs(TH_UTC_OFFSET_S).time();
-  const int hour12 = now.hour() % 12 == 0 ? 12 : now.hour() % 12;
-  clock_time = QString("%1:%2").arg(hour12).arg(now.minute(), 2, 10, QChar('0'));
-  clock_ampm = now.hour() < 12 ? "AM" : "PM";
 
   // GPS speed: ubloxd publishes gpsLocationExternal, qcomgpsd publishes gpsLocation (only one runs)
   gps_valid = false;
@@ -34,7 +30,21 @@ void HudRenderer::updateState(const UIState &s) {
     if (!gps.getHasFix()) continue;
     gps_valid = true;
     gps_speed = std::max<float>(0.0f, gps.getSpeed() * (is_metric ? MS_TO_KPH : MS_TO_MPH));
+    // the device clock can be wrong until it syncs, so the clock runs on GPS time (kept after the fix is lost)
+    const int64_t gps_ms = gps.getUnixTimestampMillis();
+    if (gps_ms > 1700000000000LL) {  // sanity: after Nov 2023
+      gps_clock_offset_ms = gps_ms - QDateTime::currentMSecsSinceEpoch();
+      clock_valid = true;
+    }
     break;
+  }
+
+  if (clock_valid) {
+    const QTime now = QDateTime::fromMSecsSinceEpoch(QDateTime::currentMSecsSinceEpoch() + gps_clock_offset_ms, Qt::UTC)
+                        .addSecs(TH_UTC_OFFSET_S).time();
+    const int hour12 = now.hour() % 12 == 0 ? 12 : now.hour() % 12;
+    clock_time = QString("%1:%2").arg(hour12).arg(now.minute(), 2, 10, QChar('0'));
+    clock_ampm = now.hour() < 12 ? "AM" : "PM";
   }
   if (sm.rcv_frame("carState") < s.scene.started_frame) {
     is_cruise_set = false;
@@ -254,6 +264,13 @@ void HudRenderer::drawClock(QPainter &p, const QRect &surface_rect) {
   const QSize size(std::max(200, text_w + 2 * VALUE_BOX_PAD), 204);
   const QRect rect(QPoint(60, surface_rect.bottom() - 30 - size.height()), size);
 
+  if (!clock_valid) {  // no GPS time yet: don't show a time that may be wrong
+    drawValueBox(p, rect, "TIME", QColor(0xa6, 0xa6, 0xa6, 0xff));
+    p.setFont(InterFont(90, QFont::Bold));
+    p.setPen(QColor(0x72, 0x72, 0x72, 0xff));
+    p.drawText(rect.adjusted(0, 77, 0, 0), Qt::AlignTop | Qt::AlignHCenter, "–");
+    return;
+  }
   drawValueBox(p, rect, clock_ampm, QColor(255, 255, 255));  // AM/PM where "MAX" sits
 
   p.setFont(InterFont(90, QFont::Bold));
@@ -270,7 +287,24 @@ void HudRenderer::drawGpsSpeed(QPainter &p, const QRect &surface_rect) {
   const QSize size(std::max(200, text_w + 2 * VALUE_BOX_PAD), 204);
   const QRect rect(QPoint(maxBoxRight(is_metric) + 30, 45), size);
 
-  drawValueBox(p, rect, "GPS", gps_valid ? QColor(255, 255, 255) : QColor(0xa6, 0xa6, 0xa6, 0xff));
+  drawValueBox(p, rect, "", QColor(0, 0, 0, 0));
+  {
+    // "GPS" with a faint unit after it, centered together where "MAX" sits
+    const QFont label_font = InterFont(40, QFont::DemiBold);
+    const QFont unit_font = InterFont(30, QFont::Normal);
+    const QString label = "GPS";
+    const QString unit = is_metric ? " km/h" : " mph";
+    const int label_w = QFontMetrics(label_font).horizontalAdvance(label);
+    const int unit_w = QFontMetrics(unit_font).horizontalAdvance(unit);
+    const int x = rect.center().x() - (label_w + unit_w) / 2;
+    const int label_baseline = rect.top() + 27 + QFontMetrics(label_font).ascent();
+    p.setFont(label_font);
+    p.setPen(gps_valid ? QColor(255, 255, 255) : QColor(0xa6, 0xa6, 0xa6, 0xff));
+    p.drawText(x, label_baseline, label);
+    p.setFont(unit_font);
+    p.setPen(QColor(255, 255, 255, 110));
+    p.drawText(x + label_w, label_baseline, unit);
+  }
 
   p.setFont(InterFont(90, QFont::Bold));
   if (!gps_valid) {

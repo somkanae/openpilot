@@ -34,6 +34,8 @@ private:
   QString clock_ampm;
   float gps_speed = 0;
   bool gps_valid = false;
+  bool clock_valid = false;          // set once a GPS fix gave us the time
+  int64_t gps_clock_offset_ms = 0;   // GPS UTC minus the device clock
   float set_speed = 0;
   bool is_cruise_set = false;
   bool is_cruise_available = true;
